@@ -261,7 +261,16 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
 
     # Optional fast cloud hands: ULTRON_PILOT_PROVIDER=nvidia sends only
     # Pilot rounds (screen controls + request) to NVIDIA; chat stays local.
-    if os.environ.get("ULTRON_PILOT_PROVIDER", "").strip().lower() == "nvidia":
+    provider = os.environ.get("ULTRON_PILOT_PROVIDER", "").strip().lower()
+    if provider == "gemini":
+        key = (os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")).strip()
+        if key:
+            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            headers = {"Authorization": f"Bearer {key}"}
+            model = os.environ.get("ULTRON_PILOT_MODEL", "gemini-3.8-flash")
+        else:
+            url, headers, model = b._endpoint(b.BRAIN_MODEL)
+    elif provider == "nvidia":
         key = os.environ.get("NVIDIA_API_KEY", "").strip()
         if key:
             url = "https://integrate.api.nvidia.com/v1/chat/completions"

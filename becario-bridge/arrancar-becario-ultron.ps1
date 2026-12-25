@@ -1,6 +1,7 @@
 # Arranca la cadena completa: Qwen (llama.cpp) + voz Dave (Pocket TTS) +
 # opencode serve (Becario) + puente + Ultron. PowerShell 7.
 # Todo escucha solo en 127.0.0.1.
+param([switch]$SoloUltron)
 $ErrorActionPreference = "Stop"
 
 $installDir = Join-Path $env:USERPROFILE "OpenUltron-becario"
@@ -32,6 +33,8 @@ function Find-OpenCode {
 }
 
 # 1. Modelo Qwen + voz Dave: los arranca el kit del Becario si está.
+#    Con -SoloUltron se salta todo el Becario (Pilot NVIDIA no lo necesita).
+if (-not $SoloUltron) {
 $qwenPs1 = Join-Path $kitDir "qwen.ps1"
 if (Test-Path $qwenPs1) {
     Write-Host "Arrancando Qwen ..." -ForegroundColor Cyan
@@ -80,8 +83,11 @@ if (-not (Test-Listening 8790)) {
         -RedirectStandardError (Join-Path $stateDir "bridge.err.log") | Out-Null
 }
 
+}
+
 # 4. Ultron.
 Write-Host "Arrancando Ultron ..." -ForegroundColor Cyan
 Start-Process -FilePath (Join-Path $installDir "Start Ultron.cmd") `
     -WorkingDirectory $installDir | Out-Null
-Write-Host "Cadena en marcha. Di «Ultron» y habla con el Becario." -ForegroundColor Green
+if ($SoloUltron) { Write-Host "Solo Ultron en marcha (sin Qwen ni Becario)." -ForegroundColor Green }
+else { Write-Host "Cadena en marcha. Di «Ultron» y habla con el Becario." -ForegroundColor Green }

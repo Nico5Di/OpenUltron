@@ -2,6 +2,30 @@
 const HINGLISH =
   /\b(kya|kyu|kyun|kyon|hai|hain|nahi|nahin|mujhe|mera|meri|mere|tum|tumhara|aap|aapka|kaise|kaisa|kaun|kahan|kab|karo|karna|kar|raha|rahi|rahe|batao|bata|chahiye|accha|acha|theek|thik|haan|abhi|yaar|bhai|kitna|kitne|aur|mein|hoon|gaya|dikhao|chalao|kholo|bolo|suno|aaj|kal|mausam)\b/gi;
 
+/** The language part of a setting: "es-ES" -> "es". Voices are matched on this, not on the region. */
+export function baseLang(lang: string): string {
+  return lang.split('-')[0].toLowerCase();
+}
+
+/** Can Ultron's own voice and the bundled Kokoro voices say it? They ship in English only. */
+export function isEnglish(lang: string): boolean {
+  return baseLang(lang) === 'en';
+}
+
+/** The voice to read a language with: the one picked by name, else the first one of that language. */
+export function pickVoiceFor<T extends { name: string; lang: string }>(
+  voices: readonly T[],
+  lang: string,
+  chosen = '',
+): T | undefined {
+  if (chosen) {
+    const exact = voices.find((v) => v.name === chosen);
+    if (exact) return exact;
+  }
+  const want = baseLang(lang);
+  return voices.find((v) => baseLang(v.lang) === want);
+}
+
 /** Is this sentence Hindi? One Hindi name in an English sentence doesn't make it Hindi. */
 export function isHindi(text: string): boolean {
   const words = text.match(/[\p{L}\p{M}]+/gu) ?? [];

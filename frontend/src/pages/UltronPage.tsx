@@ -5,7 +5,7 @@ import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Se
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
-import { isHindi, replyIn } from '../lib/language';
+import { baseLang, isEnglish, isHindi, pickVoiceFor, replyIn } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
@@ -79,7 +79,7 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -169,6 +169,9 @@ function systemPrompt(s: Settings, brief = false): string {
   const language =
     s.lang === 'pt-BR'
       ? 'Always reply in Brazilian Portuguese, whatever language the request is in. Address the user as "senhor".'
+      : s.lang === 'es-ES'
+      ? 'Always reply in Spanish, whatever language the request is in. Address the user as "señor" occasionally, ' +
+        'as a courteous form of address rather than in every sentence.'
       : s.lang === 'hi-IN'
       ? 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).'
       : // Hindi in Latin letters ("haan sir") goes to the English voice and comes out mangled.
@@ -178,7 +181,7 @@ function systemPrompt(s: Settings, brief = false): string {
     return (
       'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
       'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
-      `${s.lang === 'hi-IN' ? language : 'Reply in English, or in Devanagari if the user speaks Hindi.'} ${length} No markdown, lists or emoji. ` +
+      `${isEnglish(s.lang) ? 'Reply in English, or in Devanagari if the user speaks Hindi.' : language} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
@@ -262,9 +265,17 @@ async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
   return r.blob();
 }
 
-function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
+/**
+ * The voice that reads a reply: the one chosen by name, else the best one for the
+ * language the user speaks. Reading Spanish with the default British voice is not
+ * Spanish, so when no voice of that language is installed this returns undefined
+ * and the caller sets `utterance.lang` instead — Chrome and Edge then pick or fetch
+ * a matching voice themselves, and say nothing rather than say it wrong if none exists.
+ */
+function pickBrowserVoice(name: string, lang: string): SpeechSynthesisVoice | undefined {
   const voices = speechSynthesis.getVoices();
   if (name) return voices.find((v) => v.name === name);
+  if (!isEnglish(lang)) return pickVoiceFor(voices, lang);
   // Edge ships natural neural voices; prefer a British male, then any en-GB.
   return (
     voices.find((v) => /Ryan.*Natural|Thomas.*Natural/i.test(v.name)) ||
@@ -970,9 +981,12 @@ export function UltronPage() {
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
         if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
-        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
+        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice, s.lang);
         if (v) u.voice = v;
-        if (hindi) u.lang = 'hi-IN';
+        // The language is always set, not only for Hindi: a voice picked for one language
+        // read as another is the difference between Spanish and an English voice saying
+        // Spanish words, and with no voice installed this is what makes the browser fetch one.
+        u.lang = hindi ? 'hi-IN' : s.lang;
         u.rate = s.rate;
         u.onend = u.onerror = () => resolve();
         speechSynthesis.speak(u);
@@ -1101,7 +1115,10 @@ export function UltronPage() {
       // starts long before the whole reply has been generated.
       let playing: Promise<void> = Promise.resolve();
       // Phone away from the PC: no PC voice, so Android's own (playBrowser -> native).
-      const engine = isSynced() ? s.engine : 'browser';
+      // The same for a language other than English: the Ultron and Kokoro voices ship in
+      // English only, so a Spanish reply read by one of them is an English voice saying
+      // Spanish words. The browser's voices and Android's own have the language.
+      const engine = isSynced() && isEnglish(s.lang) ? s.engine : 'browser';
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[a-z0-9\u0900-\u097f]/i.test(clean)) return; // Hindi-only sentences are speech too
@@ -1327,7 +1344,7 @@ export function UltronPage() {
       go('speaking');
       for (const part of shown.match(/[^.!?…।]+[.!?…।]*\s*/g) || [shown]) {
         if (runId !== runIdRef.current) return;
-        if (s.engine !== 'browser') {
+        if (s.engine !== 'browser' && isEnglish(s.lang)) {
           const blob = await (s.engine === 'ultron'
             ? ultronSpeech(part)
             : synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate })).catch(() => null);
@@ -2074,7 +2091,7 @@ export function UltronPage() {
             <dt>Ears</dt>
             <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice, settings.lang)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
             <dt>Uptime</dt>
             <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
           </dl>
@@ -2431,6 +2448,7 @@ export function UltronPage() {
                 <option value="en-US">English (US)</option>
                 <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
                 <option value="pt-BR">Português (Brasil)</option>
+                <option value="es-ES">Español (España)</option>
               </select>
             </label>
 
@@ -2447,9 +2465,9 @@ export function UltronPage() {
               <label>
                 Voice
                 <select value={settings.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>
-                  <option value="">Auto (best British voice)</option>
+                  <option value="">{isEnglish(settings.lang) ? 'Auto (best British voice)' : 'Auto (best voice for this language)'}</option>
                   {voices
-                    .filter((v) => /^en/i.test(v.lang))
+                    .filter((v) => baseLang(v.lang) === baseLang(settings.lang))
                     .map((v) => (
                       <option key={v.name} value={v.name}>
                         {v.name.replace(/^Microsoft /, '')} · {v.lang}

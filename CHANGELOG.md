@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 and Ultron repeats the same steps whenever you ask, without an AI. It stops when a button
 isn't there any more, asks before sending, buying or deleting, and never learns passwords.
 
+**Coding tasks for a local model.** `code_task` hands small steps in a git repository
+to a local model through OpenCode, after you confirm. `ULTRON_CODE_MODEL` names the model.
+
 **Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
 the next step first, in a few short sentences, one step at a time. Off by default.
 The switch is kept on the PC, so it also applies to the desktop voice and Telegram.
@@ -56,6 +59,14 @@ relayed by `tailscale serve`. Pairing and unpairing work only on the PC itself.
 both append each exchange to `~/.openjarvis/ultron_history.jsonl`, and the HUD
 opens where you left off. Each line has an id, so a retried upload is stored
 once.
+
+**Spanish (es-ES).** Settings, then **Language you speak**, now offers
+**Español (España)**. Recognition listens in Spanish, the reply is written in
+Spanish, and it is read by a Spanish voice. The voice follows the language in
+general: before this, a voice was picked from the English ones whatever language
+was chosen, so Portuguese was already being read by an English voice. When the PC
+is set to a language other than English the browser's voices speak instead of
+Ultron's own voice and Kokoro, which ship in English only.
 
 ### Fixed
 

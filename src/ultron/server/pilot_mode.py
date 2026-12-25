@@ -60,7 +60,8 @@ say "short reply"               tell the user something (one sentence)
 done "summary"                  the request is finished: one short sentence
 
 Rules: if a text editor is open and the request is to write something, just use
-type with the full text you compose; the editor already has focus. Never answer
+type with the full text you compose; the editor already has focus. After typing
+what was asked, answer done on the next screen; never type the same text twice. Never answer
 with reasoning or explanations: commands only, starting with the first command.
 Type numbers and text rather than clicking keys one by one. Only act on what is
 in the list or clearly on screen. The list is in the order the items appear, top to
@@ -275,7 +276,7 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "max_tokens": 400,
+        "max_tokens": 900,
         "temperature": 0.1,
         "stream": True,
     }
@@ -579,6 +580,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     desktop_control.HALT = lambda: bool(stop.why)  # Esc also ends a long typing
     desktop_control.GLIDE = True  # the pointer flies to each target, so you see it move
     done_lines: list[str] = []
+    typed_texts: set[str] = set()
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
 
@@ -666,6 +668,8 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                     stop.mark()
                 elif stop.moved():  # but not between Ultron's own actions
                     break
+                if cmd == "type" and a["text"] in typed_texts:
+                    continue  # same text again: the model looped, don't retype it
                 if cmd == "say":
                     yield a["text"] + " "
                     continue
@@ -689,6 +693,8 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 result = _do(conv, cmd, a, said, stop, run_tool, app)
                 _cursor(state="idle")
                 stop.mark()
+                if cmd == "type":
+                    typed_texts.add(a["text"])
                 done_lines.append(f"{line.strip()} -> {result[:160]}")
                 acted = True
                 if result.startswith("Prepared but NOT done"):

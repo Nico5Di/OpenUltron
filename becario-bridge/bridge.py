@@ -159,6 +159,71 @@ def clean_reply(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def extract_reply(data: dict) -> tuple[str, bool]:
+    """Texto final de OpenCode y si ya sonó por la herramienta hablar.
+
+    La identidad del Becario le manda usar `hablar` en cada turno; aunque el
+    puente se lo prohíbe en el prompt, a veces lo usa igual y no deja parte
+    de texto. En ese caso el texto bueno es el que pasó a la herramienta y
+    ya se ha reproducido: no hay que leerlo otra vez.
+    """
+    parts = data.get("parts") or []
+    texts = [
+        p.get("text", "")
+        for p in parts
+        if isinstance(p, dict) and p.get("type") == "text"
+    ]
+    reply = clean_reply(" ".join(texts))
+    spoken = ""
+    for part in parts:
+        if not isinstance(part, dict) or part.get("type") != "tool":
+            continue
+        if (part.get("tool") or part.get("name")) != "hablar":
+            continue
+        state = part.get("state") or {}
+        tool_input = state.get("input") or {}
+        if isinstance(tool_input, dict):
+            spoken = clean_reply(
+                str(tool_input.get("texto") or tool_input.get("text") or "")
+            )
+    if reply:
+        return reply, bool(spoken)
+    return spoken, bool(spoken)
+
+
+def log_debug(data: dict) -> None:
+    """Resumen de la respuesta de OpenCode para diagnosticar sin secretos."""
+    try:
+        parts = data.get("parts") or []
+        summary = []
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            item = {"type": part.get("type")}
+            if part.get("type") == "tool":
+                item["tool"] = part.get("tool") or part.get("name")
+                item["status"] = (part.get("state") or {}).get("status")
+            if isinstance(part.get("text"), str):
+                item["text_len"] = len(part["text"])
+            summary.append(item)
+        info = data.get("info") or {}
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with (STATE_DIR / "bridge-debug.log").open("a", encoding="utf-8") as log:
+            log.write(
+                json.dumps(
+                    {
+                        "at": int(time.time()),
+                        "finish": info.get("finish"),
+                        "error": str(info.get("error"))[:300] if info.get("error") else None,
+                        "parts": summary,
+                    }
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+
+
 def speak_dave(text: str) -> None:
     """Lee la respuesta con Dave (Pocket TTS local), en trozos cortos.
 
@@ -278,12 +343,16 @@ def ask_becario(prompt: str) -> str:
         )
         speak_dave(reply)
         return reply
-    parts = (result.get("data") or {}).get("parts") or []
-    text = " ".join(
-        p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text"
-    )
-    reply = clean_reply(text) or "Hecho, jefe."
-    speak_dave(reply)
+    data = result.get("data") or {}
+    log_debug(data)
+    reply, already_spoken = extract_reply(data)
+    if not reply:
+        reply = (
+            "Me he quedado sin respuesta que darte, jefe. "
+            "Mira el registro del puente en IA-local, becario-bridge."
+        )
+    if not already_spoken:
+        speak_dave(reply)
     return reply
 
 
@@ -378,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
         while worker.is_alive():
             send({"model": "keepalive", "choices": []})
             worker.join(timeout=KEEPALIVE_SECONDS)
-        reply = result.get("reply") or "Hecho, jefe."
+        reply = result.get("reply") or "Me he quedado sin respuesta que darte, jefe."
         send(
             {
                 "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",

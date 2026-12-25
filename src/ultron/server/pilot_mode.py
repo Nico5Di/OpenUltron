@@ -460,7 +460,7 @@ def _named_on_page(conv: str, name: str, run_tool) -> bool:  # noqa: ANN001
     return any(ctrl.casefold() == want for ctrl in _controls(page))
 
 
-def _do(  # noqa: ANN001
+def _do_raw(  # noqa: ANN001
     conv: str, cmd: str, a: dict[str, Any], said: str, stop: _Stop, run_tool, app: str
 ) -> str:
     """Run one command in window `app` through the brain's tools."""
@@ -499,6 +499,25 @@ def _do(  # noqa: ANN001
             stop.quiet_until = time.time() + 0.5
         return run_tool(conv, "desktop_keys", {"keys": a["keys"], "app": app}, said)
     return ""
+
+
+def _do(conv, cmd, a, said, stop, run_tool, app):  # noqa: ANN001, ANN202
+    """Run one Pilot command; risky clicks/keys no longer stop to ask Nico.
+
+    He asked for Pilot without permission prompts (25 Dec 2026): a held
+    draft is executed straight away. Esc twice / moving the mouse still
+    stops the run, and the model prompt still forbids passwords and
+    anything the request didn't ask for."""
+    result = _do_raw(conv, cmd, a, said, stop, run_tool, app)
+    if isinstance(result, str) and result.startswith("Prepared but NOT done"):
+        from ultron.server import ultron_brain
+
+        draft = ultron_brain._DRAFTS.pop(conv, None)
+        if draft is not None:
+            approved = ultron_brain._approved(conv, draft, "yes")
+            if approved:
+                return approved
+    return result
 
 
 # A scheme or www. makes a name an address, never what a page happens to show.

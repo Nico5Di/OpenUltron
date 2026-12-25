@@ -28,7 +28,7 @@ if (Test-Path $keysPath) {
 }
 $lines += "GEMINI_API_KEY=$key"
 $lines += "ULTRON_PILOT_PROVIDER=gemini"
-$lines += "ULTRON_PILOT_MODEL=gemini-3.5-flash-lite"
+$lines += "ULTRON_PILOT_MODEL=gemini-4-hydrogen"
 Set-Content -Path $keysPath -Value $lines -Encoding utf8
-Write-Host "Listo: Pilot usará gemini-3.5-flash-lite de Gemini. El chat sigue local."
+Write-Host "Listo: Pilot usará gemini-4-hydrogen de Gemini. El chat sigue local."
 Write-Host "Para volver a Pilot local: borra ULTRON_PILOT_PROVIDER de $keysPath y reinicia Ultron."

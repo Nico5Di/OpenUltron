@@ -76,14 +76,17 @@ def http_json(method: str, url: str, body: dict | None, timeout: float) -> dict:
 def get_session() -> str:
     try:
         session_id = json.loads(SESSION_PATH.read_text(encoding="utf-8"))["id"]
-        http_json("GET", f"{OPENCODE_URL}/session/{session_id}", None, 10)
+        http_json("GET", f"{OPENCODE_URL}/api/session/{session_id}", None, 10)
         return session_id
     except Exception:
         pass
     created = http_json(
-        "POST", f"{OPENCODE_URL}/session", {"title": "Becario vía Ultron"}, 30
+        "POST",
+        f"{OPENCODE_URL}/api/session",
+        {"title": "Becario vía Ultron", "agent": AGENT},
+        30,
     )
-    session_id = created["id"]
+    session_id = (created.get("data") or created)["id"]
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     SESSION_PATH.write_text(json.dumps({"id": session_id}), encoding="utf-8")
     return session_id
@@ -92,31 +95,26 @@ def get_session() -> str:
 def reject_pending_permissions(session_id: str) -> None:
     """Nunca aprobar permisos por voz: se rechazan y el Becario lo explica."""
     try:
-        pending = http_json("GET", f"{OPENCODE_URL}/permission", None, 5)
+        pending = http_json(
+            "GET", f"{OPENCODE_URL}/api/session/{session_id}/permission", None, 5
+        )
     except Exception:
         return
-    if not isinstance(pending, list):
+    items = pending.get("data") if isinstance(pending, dict) else pending
+    if not isinstance(items, list):
         return
-    for item in pending:
-        if not isinstance(item, dict):
+    for item in items:
+        if not isinstance(item, dict) or not item.get("id"):
             continue
-        if item.get("sessionID") not in (None, session_id):
+        try:
+            http_json(
+                "POST",
+                f"{OPENCODE_URL}/api/session/{session_id}/permission/{item['id']}/reply",
+                {"decision": "reject"},
+                5,
+            )
+        except Exception:
             continue
-        request_id = item.get("id")
-        if not request_id:
-            continue
-        for url, body in (
-            (f"{OPENCODE_URL}/permission/{request_id}/reply", {"reply": "reject"}),
-            (
-                f"{OPENCODE_URL}/session/{session_id}/permissions/{request_id}",
-                {"response": "reject"},
-            ),
-        ):
-            try:
-                http_json("POST", url, body, 5)
-                break
-            except Exception:
-                continue
 
 
 def extract_prompt(messages: list[dict]) -> str:
@@ -159,29 +157,23 @@ def clean_reply(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def extract_reply(data: dict) -> tuple[str, bool]:
-    """Texto final de OpenCode y si ya sonó por la herramienta hablar.
-
-    La identidad del Becario le manda usar `hablar` en cada turno; aunque el
-    puente se lo prohíbe en el prompt, a veces lo usa igual y no deja parte
-    de texto. En ese caso el texto bueno es el que pasó a la herramienta y
-    ya se ha reproducido: no hay que leerlo otra vez.
-    """
-    parts = data.get("parts") or []
+def extract_reply(message: dict) -> tuple[str, bool]:
+    """Texto final del asistente y si ya sonó por la herramienta hablar."""
+    content = message.get("content") or message.get("parts") or []
     texts = [
-        p.get("text", "")
-        for p in parts
-        if isinstance(p, dict) and p.get("type") == "text"
+        item.get("text", "")
+        for item in content
+        if isinstance(item, dict) and item.get("type") == "text"
     ]
     reply = clean_reply(" ".join(texts))
     spoken = ""
-    for part in parts:
-        if not isinstance(part, dict) or part.get("type") != "tool":
+    for item in content:
+        if not isinstance(item, dict) or item.get("type") != "tool":
             continue
-        if (part.get("tool") or part.get("name")) != "hablar":
+        if (item.get("name") or item.get("tool")) != "hablar":
             continue
-        state = part.get("state") or {}
-        tool_input = state.get("input") or {}
+        state = item.get("state") or {}
+        tool_input = state.get("input") or item.get("input") or {}
         if isinstance(tool_input, dict):
             spoken = clean_reply(
                 str(tool_input.get("texto") or tool_input.get("text") or "")
@@ -191,32 +183,47 @@ def extract_reply(data: dict) -> tuple[str, bool]:
     return spoken, bool(spoken)
 
 
-def log_debug(data: dict) -> None:
-    """Resumen de la respuesta de OpenCode para diagnosticar sin secretos."""
+def log_debug(message: dict) -> None:
+    """Resumen del mensaje de OpenCode para diagnosticar sin secretos."""
     try:
-        parts = data.get("parts") or []
+        content = message.get("content") or message.get("parts") or []
         summary = []
-        for part in parts:
-            if not isinstance(part, dict):
+        for item in content:
+            if not isinstance(item, dict):
                 continue
-            item = {"type": part.get("type")}
-            if part.get("type") == "tool":
-                item["tool"] = part.get("tool") or part.get("name")
-                item["status"] = (part.get("state") or {}).get("status")
-            if isinstance(part.get("text"), str):
-                item["text_len"] = len(part["text"])
-            summary.append(item)
-        info = data.get("info") or {}
+            entry = {"type": item.get("type")}
+            if item.get("type") == "tool":
+                entry["tool"] = item.get("name") or item.get("tool")
+                entry["status"] = (item.get("state") or {}).get("status")
+            if isinstance(item.get("text"), str):
+                entry["text_len"] = len(item["text"])
+            summary.append(entry)
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         with (STATE_DIR / "bridge-debug.log").open("a", encoding="utf-8") as log:
             log.write(
                 json.dumps(
                     {
                         "at": int(time.time()),
-                        "finish": info.get("finish"),
-                        "error": str(info.get("error"))[:300] if info.get("error") else None,
-                        "parts": summary,
+                        "finish": message.get("finish"),
+                        "error": str(message.get("error"))[:300]
+                        if message.get("error")
+                        else None,
+                        "content": summary,
                     }
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+
+
+def log_error(exc: Exception) -> None:
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with (STATE_DIR / "bridge-debug.log").open("a", encoding="utf-8") as log:
+            log.write(
+                json.dumps(
+                    {"at": int(time.time()), "bridge_error": f"{type(exc).__name__}: {exc}"[:500]}
                 )
                 + "\n"
             )
@@ -304,22 +311,51 @@ def speak_dave(text: str) -> None:
                 pass
 
 
+def latest_assistant(session_id: str) -> dict:
+    data = http_json(
+        "GET",
+        f"{OPENCODE_URL}/api/session/{session_id}/message?type=assistant&limit=5&order=desc",
+        None,
+        15,
+    )
+    items = data.get("data") if isinstance(data, dict) else data
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict) and item.get("type") == "assistant":
+                return item
+    return {}
+
+
 def ask_becario(prompt: str) -> str:
-    session_id = get_session()
+    try:
+        session_id = get_session()
+        previous_id = latest_assistant(session_id).get("id")
+        http_json(
+            "POST",
+            f"{OPENCODE_URL}/api/session/{session_id}/prompt",
+            {"text": prompt},
+            30,
+        )
+    except Exception as exc:  # noqa: BLE001 - se devuelve como texto
+        log_error(exc)
+        reply = (
+            "No he podido hablar con OpenCode, jefe. Comprueba que el Becario "
+            "está arrancado y vuelve a intentarlo."
+        )
+        speak_dave(reply)
+        return reply
+
     result: dict = {}
 
     def run() -> None:
         try:
-            result["data"] = http_json(
+            http_json(
                 "POST",
-                f"{OPENCODE_URL}/session/{session_id}/message",
-                {
-                    "agent": AGENT,
-                    "parts": [{"type": "text", "text": prompt}],
-                },
+                f"{OPENCODE_URL}/api/experimental/session/{session_id}/wait",
+                {},
                 REPLY_TIMEOUT,
             )
-        except Exception as exc:  # noqa: BLE001 - se devuelve como texto
+        except Exception as exc:  # noqa: BLE001
             result["error"] = exc
 
     worker = threading.Thread(target=run, daemon=True)
@@ -330,22 +366,35 @@ def ask_becario(prompt: str) -> str:
         worker.join(timeout=2)
     if worker.is_alive():
         try:
-            http_json("POST", f"{OPENCODE_URL}/session/{session_id}/abort", {}, 5)
+            http_json(
+                "POST", f"{OPENCODE_URL}/api/session/{session_id}/interrupt", {}, 5
+            )
         except Exception:
             pass
         reply = "Me he quedado pensando demasiado, jefe. Inténtalo otra vez o míralo en OpenCode."
         speak_dave(reply)
         return reply
     if "error" in result:
+        log_error(result["error"])
         reply = (
-            "No he podido hablar con OpenCode, jefe. Comprueba que el Becario "
-            "está arrancado y vuelve a intentarlo."
+            "No he podido esperar la respuesta de OpenCode, jefe. "
+            "Mira el registro del puente en IA-local, becario-bridge."
         )
         speak_dave(reply)
         return reply
-    data = result.get("data") or {}
-    log_debug(data)
-    reply, already_spoken = extract_reply(data)
+    try:
+        message = latest_assistant(session_id)
+        # La espera puede volver justo antes de persistir el mensaje final.
+        for _ in range(10):
+            if message and message.get("id") != previous_id:
+                break
+            time.sleep(1)
+            message = latest_assistant(session_id)
+    except Exception as exc:  # noqa: BLE001
+        log_error(exc)
+        message = {}
+    log_debug(message)
+    reply, already_spoken = extract_reply(message)
     if not reply:
         reply = (
             "Me he quedado sin respuesta que darte, jefe. "

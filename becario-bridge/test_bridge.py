@@ -24,25 +24,33 @@ class FakeOpenCode(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self._json([] if self.path == "/permission" else {"id": "ses_test"})
+        if self.path.endswith("/permission"):
+            self._json({"data": []})
+        elif "/message" in self.path:
+            self._json({"data": [{
+                "id": "msg_2", "type": "assistant", "finish": "stop",
+                "content": [
+                    {"type": "reasoning", "text": "pensando..."},
+                    {"type": "text", "text": "Hecho, jefe. Temporizador puesto."},
+                ],
+            }], "cursor": {}})
+        else:
+            self._json({"data": {"id": "ses_test"}})
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
-        if self.path == "/session":
-            self._json({"id": "ses_test"})
-        elif self.path.endswith("/message"):
+        if self.path == "/api/session":
             assert body["agent"] == "becario", body
-            assert "pon un temporizador" in body["parts"][0]["text"]
+            self._json({"data": {"id": "ses_test"}})
+        elif self.path.endswith("/prompt"):
+            assert "pon un temporizador" in body["text"], body
+            self._json({"data": {"id": "msg_1"}})
+        elif self.path.endswith("/wait"):
             time.sleep(6)  # fuerza al menos un keepalive
-            self._json(
-                {
-                    "parts": [
-                        {"type": "reasoning", "text": "pensando..."},
-                        {"type": "text", "text": "Hecho, jefe. Temporizador puesto."},
-                    ]
-                }
-            )
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         else:
             self._json({})
 

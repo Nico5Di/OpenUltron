@@ -1553,6 +1553,21 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         lambda m: _pilot(True),
     ),
     (
+        # Spanish (es-ES): "activa el modo pilot" / "desactiva el modo pilot"
+        re.compile(
+            r"(desactiva|apaga|sal de|cierra|para) (el )?modo pilot( por favor)?[.!]?",
+            re.I,
+        ),
+        lambda m: _pilot(False),
+    ),
+    (
+        re.compile(
+            r"(activa|enciende|entra en|abre|pon) (el )?modo pilot( por favor)?[.!]?",
+            re.I,
+        ),
+        lambda m: _pilot(True),
+    ),
+    (
         re.compile(
             r"(please )?(exit|close|stop|end|leave|turn off|switch off) "
             r"(the )?(vision|camera|video) mode( please)?[.!]?",

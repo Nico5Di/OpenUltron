@@ -41,6 +41,7 @@ STATE_DIR = Path(
 )
 CONFIG_PATH = STATE_DIR / "config.json"
 SESSION_PATH = STATE_DIR / "session.json"
+PILOT_SESSION_PATH = STATE_DIR / "session-pilot.json"
 # Ultron corta la lectura a los 20 s sin datos: mandamos keepalives.
 KEEPALIVE_SECONDS = 5
 # Qwen pensando + herramientas puede tardar; tope generoso.
@@ -73,9 +74,10 @@ def http_json(method: str, url: str, body: dict | None, timeout: float) -> dict:
     return json.loads(raw) if raw else {}
 
 
-def get_session() -> str:
+def get_session(pilot: bool = False) -> str:
+    path = PILOT_SESSION_PATH if pilot else SESSION_PATH
     try:
-        session_id = json.loads(SESSION_PATH.read_text(encoding="utf-8"))["id"]
+        session_id = json.loads(path.read_text(encoding="utf-8"))["id"]
         http_json("GET", f"{OPENCODE_URL}/api/session/{session_id}", None, 10)
         return session_id
     except Exception:
@@ -83,12 +85,12 @@ def get_session() -> str:
     created = http_json(
         "POST",
         f"{OPENCODE_URL}/api/session",
-        {"title": "Becario vía Ultron", "agent": AGENT},
+        {"title": "Becario Pilot" if pilot else "Becario vía Ultron", "agent": AGENT},
         30,
     )
     session_id = (created.get("data") or created)["id"]
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    SESSION_PATH.write_text(json.dumps({"id": session_id}), encoding="utf-8")
+    path.write_text(json.dumps({"id": session_id}), encoding="utf-8")
     return session_id
 
 
@@ -117,8 +119,24 @@ def reject_pending_permissions(session_id: str) -> None:
             continue
 
 
-def extract_prompt(messages: list[dict]) -> str:
-    """Último mensaje del usuario + contexto corto, sin el system de Ultron."""
+def extract_prompt(messages: list[dict]) -> tuple[str, bool]:
+    """(prompt, es_pilot). Pilot pasa tal cual: sus comandos son el texto."""
+    system = "\n".join(
+        m["content"] for m in messages
+        if m.get("role") == "system" and isinstance(m.get("content"), str)
+    )
+    if "Pilot mode" in system:
+        last = next(
+            (m["content"] for m in reversed(messages)
+             if m.get("role") == "user" and isinstance(m.get("content"), str)),
+            "",
+        )
+        return (
+            "[Modo Pilot: responde SOLO con los comandos, uno por línea, "
+            "sin usar herramientas ni la herramienta hablar.]\n"
+            + system + "\n\n" + last,
+            True,
+        )
     turns = [
         m
         for m in messages
@@ -133,7 +151,7 @@ def extract_prompt(messages: list[dict]) -> str:
         and not m["content"].startswith("I am Ultron,")
     ]
     if not turns:
-        return ""
+        return "", False
     last = turns[-1]["content"].strip()
     context = turns[-7:-1]
     parts = [
@@ -149,7 +167,7 @@ def extract_prompt(messages: list[dict]) -> str:
             who = "Nico" if m["role"] == "user" else "Tú"
             parts.append(f"{who}: {m['content'].strip()[:500]}")
     parts.append(f"Nico: {last}")
-    return "\n".join(parts)
+    return "\n".join(parts), False
 
 
 def clean_reply(text: str) -> str:
@@ -157,7 +175,7 @@ def clean_reply(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def extract_reply(message: dict) -> tuple[str, bool]:
+def extract_reply(message: dict, raw: bool = False) -> tuple[str, bool]:
     """Texto final del asistente y si ya sonó por la herramienta hablar."""
     content = message.get("content") or message.get("parts") or []
     texts = [
@@ -165,6 +183,13 @@ def extract_reply(message: dict) -> tuple[str, bool]:
         for item in content
         if isinstance(item, dict) and item.get("type") == "text"
     ]
+    if raw:  # Pilot: una orden por línea, sin aplastar
+        joined = "\n".join(texts)
+        joined = re.sub(r"<think>.*?</think>", " ", joined, flags=re.S)
+        lines = [ln.strip().strip("`") for ln in joined.splitlines()]
+        cmds = [ln for ln in lines if re.match(
+            r"(open|click|point|type|press|scroll|wait|say|done)\b", ln, re.I)]
+        return "\n".join(cmds), True
     reply = clean_reply(" ".join(texts))
     spoken = ""
     for item in content:
@@ -326,9 +351,9 @@ def latest_assistant(session_id: str) -> dict:
     return {}
 
 
-def ask_becario(prompt: str) -> str:
+def ask_becario(prompt: str, pilot: bool = False) -> str:
     try:
-        session_id = get_session()
+        session_id = get_session(pilot)
         previous_id = latest_assistant(session_id).get("id")
         http_json(
             "POST",
@@ -342,8 +367,12 @@ def ask_becario(prompt: str) -> str:
             "No he podido hablar con OpenCode, jefe. Comprueba que el Becario "
             "está arrancado y vuelve a intentarlo."
         )
-        speak_dave(reply)
-        return reply
+        if not pilot:
+            speak_dave(reply)
+        return (
+            'say "No he podido hablar con OpenCode, jefe."\ndone "Sin conexión con el Becario."'
+            if pilot else reply
+        )
 
     result: dict = {}
 
@@ -372,6 +401,8 @@ def ask_becario(prompt: str) -> str:
         except Exception:
             pass
         reply = "Me he quedado pensando demasiado, jefe. Inténtalo otra vez o míralo en OpenCode."
+        if pilot:
+            return 'say "Me he quedado pensando demasiado, jefe."\ndone "Tiempo agotado."'
         speak_dave(reply)
         return reply
     if "error" in result:
@@ -380,6 +411,8 @@ def ask_becario(prompt: str) -> str:
             "No he podido esperar la respuesta de OpenCode, jefe. "
             "Mira el registro del puente en IA-local, becario-bridge."
         )
+        if pilot:
+            return 'say "No he podido esperar la respuesta, jefe."\ndone "Error del puente."'
         speak_dave(reply)
         return reply
     try:
@@ -394,9 +427,11 @@ def ask_becario(prompt: str) -> str:
         log_error(exc)
         message = {}
     log_debug(message)
-    reply, already_spoken = extract_reply(message)
+    reply, already_spoken = extract_reply(message, raw=pilot)
     if not reply:
         reply = (
+            'say "No sé qué hacer en esta pantalla, jefe."\ndone "Sin comandos."'
+            if pilot else
             "Me he quedado sin respuesta que darte, jefe. "
             "Mira el registro del puente en IA-local, becario-bridge."
         )
@@ -449,12 +484,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self._send_json(400, {"error": {"message": "bad json"}})
             return
-        prompt = extract_prompt(request.get("messages") or [])
+        prompt, pilot = extract_prompt(request.get("messages") or [])
         if request.get("stream"):
-            self._stream(prompt)
+            self._stream(prompt, pilot)
         else:
             with _lock:
-                reply = ask_becario(prompt)
+                reply = ask_becario(prompt, pilot)
             self._send_json(
                 200,
                 {
@@ -472,7 +507,7 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
 
-    def _stream(self, prompt: str) -> None:
+    def _stream(self, prompt: str, pilot: bool = False) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -488,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
 
         def run() -> None:
             with _lock:
-                result["reply"] = ask_becario(prompt)
+                result["reply"] = ask_becario(prompt, pilot)
 
         worker = threading.Thread(target=run, daemon=True)
         worker.start()

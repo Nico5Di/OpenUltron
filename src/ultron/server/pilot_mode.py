@@ -59,7 +59,10 @@ wait MS                         at most 3000
 say "short reply"               tell the user something (one sentence)
 done "summary"                  the request is finished: one short sentence
 
-Rules: type numbers and text rather than clicking keys one by one. Only act on what is
+Rules: if a text editor is open and the request is to write something, just use
+type with the full text you compose; the editor already has focus. Never answer
+with reasoning or explanations: commands only, starting with the first command.
+Type numbers and text rather than clicking keys one by one. Only act on what is
 in the list or clearly on screen. The list is in the order the items appear, top to
 bottom, so "the 6th item" is the sixth one in it, headings included. Write every step
 you can do on this screen at once. After one that opens a new window or page, stop: you
@@ -344,9 +347,15 @@ def _post(  # noqa: ANN001
             chunk = json.loads(line[5:])
             if chunk.get("model") == "keepalive":
                 continue
-            delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get(
-                "content"
-            )
+            choice = (chunk.get("choices") or [{}])[0]
+            delta_obj = choice.get("delta") or {}
+            delta = delta_obj.get("content") or delta_obj.get("reasoning_content")
+            if not delta and choice.get("finish_reason"):
+                logger.warning(
+                    "Pilot model finished with no text: %s keys=%s",
+                    choice.get("finish_reason"),
+                    sorted(delta_obj),
+                )
             if delta:
                 waiting = False
                 yield delta

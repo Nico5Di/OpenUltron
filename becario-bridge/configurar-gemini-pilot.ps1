@@ -1,12 +1,13 @@
 # Pilot rápido con Gemini, solo para probar: el chat sigue con el Becario local.
 # La key se pide en oculto y se guarda en ~/.openjarvis/cloud-keys.env.
+param([switch]$NuevaKey)
 $ErrorActionPreference = "Stop"
 $keysDir = Join-Path $env:USERPROFILE ".openjarvis"
 $keysPath = Join-Path $keysDir "cloud-keys.env"
 New-Item -ItemType Directory -Force -Path $keysDir | Out-Null
 
 $key = $null
-if (Test-Path $keysPath) {
+if ((Test-Path $keysPath) -and -not $NuevaKey) {
     $existing = Get-Content $keysPath | Where-Object { $_ -match "^GEMINI_API_KEY=(.+)$" } | Select-Object -First 1
     if ($existing) { $key = ($existing -split "=", 2)[1].Trim() }
 }

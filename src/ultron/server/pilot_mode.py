@@ -290,6 +290,9 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         "stream": True,
     }
     tries = [body]
+    if provider == "gemini" and headers:
+        # Free tier 503s when overloaded: retry once, then a lighter model.
+        tries += [dict(body), {**body, "model": "gemini-3.5-flash-lite"}]
     if not headers:  # OmniRoute: Pilot's own model first, the brain's if that fails
         body["reasoning_effort"] = "none"
         if time.time() > _SLOW["until"]:

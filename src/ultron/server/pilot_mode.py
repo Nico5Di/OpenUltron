@@ -253,7 +253,20 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
 
     from ultron.server import ultron_brain as b
 
-    url, headers, model = b._endpoint(b.BRAIN_MODEL)
+    # Optional fast cloud hands: ULTRON_PILOT_PROVIDER=nvidia sends only
+    # Pilot rounds (screen controls + request) to NVIDIA; chat stays local.
+    if os.environ.get("ULTRON_PILOT_PROVIDER", "").strip().lower() == "nvidia":
+        key = os.environ.get("NVIDIA_API_KEY", "").strip()
+        if key:
+            url = "https://integrate.api.nvidia.com/v1/chat/completions"
+            headers = {"Authorization": f"Bearer {key}"}
+            model = os.environ.get(
+                "ULTRON_PILOT_MODEL", "qwen/qwen3.5-397b-a17b"
+            )
+        else:
+            url, headers, model = b._endpoint(b.BRAIN_MODEL)
+    else:
+        url, headers, model = b._endpoint(b.BRAIN_MODEL)
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,

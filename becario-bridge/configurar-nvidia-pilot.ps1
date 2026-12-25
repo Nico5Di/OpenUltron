@@ -1,0 +1,26 @@
+# Pilot rápido con NVIDIA, solo para probar: el chat sigue con el Becario local.
+# La key se pide en oculto y se guarda en ~/.openjarvis/cloud-keys.env.
+$ErrorActionPreference = "Stop"
+$keysDir = Join-Path $env:USERPROFILE ".openjarvis"
+$keysPath = Join-Path $keysDir "cloud-keys.env"
+New-Item -ItemType Directory -Force -Path $keysDir | Out-Null
+
+$secure = Read-Host "Pega tu NVIDIA API key (no se verá)" -AsSecureString
+$key = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+if (-not $key) { throw "Sin key no hay prueba." }
+
+$managed = @("NVIDIA_API_KEY", "ULTRON_PILOT_PROVIDER", "ULTRON_PILOT_MODEL")
+$lines = @()
+if (Test-Path $keysPath) {
+    $lines = Get-Content $keysPath | Where-Object {
+        $name = ($_ -split "=", 2)[0].Trim()
+        $managed -notcontains $name
+    }
+}
+$lines += "NVIDIA_API_KEY=$key"
+$lines += "ULTRON_PILOT_PROVIDER=nvidia"
+$lines += "ULTRON_PILOT_MODEL=qwen/qwen3.5-397b-a17b"
+Set-Content -Path $keysPath -Value $lines -Encoding utf8
+Write-Host "Listo: Pilot usará qwen/qwen3.5-397b-a17b de NVIDIA. El chat sigue local."
+Write-Host "Para volver a Pilot local: borra ULTRON_PILOT_PROVIDER de $keysPath y reinicia Ultron."

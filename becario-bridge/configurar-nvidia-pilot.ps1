@@ -27,7 +27,7 @@ if (Test-Path $keysPath) {
 }
 $lines += "NVIDIA_API_KEY=$key"
 $lines += "ULTRON_PILOT_PROVIDER=nvidia"
-$lines += "ULTRON_PILOT_MODEL=nvidia/nemotron-3-ultra-550b-a55b"
+$lines += "ULTRON_PILOT_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b"
 Set-Content -Path $keysPath -Value $lines -Encoding utf8
-Write-Host "Listo: Pilot usará nvidia/nemotron-3-ultra-550b-a55b de NVIDIA. El chat sigue local."
+Write-Host "Listo: Pilot usará nvidia/nemotron-3.5-super-vl-120b-a12b de NVIDIA. El chat sigue local."
 Write-Host "Para volver a Pilot local: borra ULTRON_PILOT_PROVIDER de $keysPath y reinicia Ultron."

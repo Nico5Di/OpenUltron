@@ -197,6 +197,18 @@ _ALIASES = {
     "vscode": "code",
     "visual studio code": "code",
     "control panel": "control",
+    # Spanish (es-ES) names for the same well-known apps.
+    "navegador": "chrome",
+    "bloc de notas": "notepad",
+    "calculadora": "calc",
+    "explorador de archivos": "explorer",
+    "explorador": "explorer",
+    "archivos": "explorer",
+    "ajustes": "ms-settings:",
+    "configuración": "ms-settings:",
+    "configuracion": "ms-settings:",
+    "administrador de tareas": "taskmgr",
+    "panel de control": "control",
 }
 
 

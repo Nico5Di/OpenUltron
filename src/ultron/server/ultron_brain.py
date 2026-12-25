@@ -1410,7 +1410,7 @@ _TEXT_CALL_START = re.compile(r"<(tool_call|function=)")
 # word on a GTX 1650), so plain pattern matching is the fast path. Patterns are
 # anchored to the whole sentence: anything longer or compound goes to the cloud.
 _FILLER = re.compile(
-    r"^\W*((hey|ok|okay)\s+)?(ultron\W+)?(please\s+|can you\s+|could you\s+)?|\W*(please|ultron|sir)?\W*$",
+    r"^\W*((hey|ok|okay)\s+)?(ultron\W+)?(please\s+|can you\s+|could you\s+|por favor\s+)?|\W*(please|por favor|ultron|sir)?\W*$",
     re.I,
 )
 _N = r"(\d{1,3})\s*(%|percent)?"
@@ -1794,6 +1794,15 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     ),
     (
         re.compile(r"(open|launch|start) ([a-z][a-z ]{1,30})", re.I),
+        lambda m: ("open_app", {"name": m.group(2).strip()}),
+    ),
+    (
+        # Spanish (es-ES): "abre el navegador", "lanza la calculadora".
+        re.compile(
+            r"(?:puedes |quiero que |que )?(abre|abras|abrir|lanza|lances|lanzar|inicia|inicies|iniciar|arranca|arranques|arrancar) "
+            r"(?:el |la |los |las |mi )?([a-záéíóúñ][a-záéíóúñ ]{1,30})",
+            re.I,
+        ),
         lambda m: ("open_app", {"name": m.group(2).strip()}),
     ),
 ]

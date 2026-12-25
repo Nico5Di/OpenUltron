@@ -80,7 +80,7 @@ export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
-  engine: 'ultron' | 'browser' | 'kokoro';
+  engine: 'ultron' | 'browser' | 'kokoro' | 'becario';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
@@ -1118,8 +1118,10 @@ export function UltronPage() {
       // The same for a language other than English: the Ultron and Kokoro voices ship in
       // English only, so a Spanish reply read by one of them is an English voice saying
       // Spanish words. The browser's voices and Android's own have the language.
-      const engine = isSynced() && isEnglish(s.lang) ? s.engine : 'browser';
+      const engine = s.engine === 'becario' ? 'becario' : isSynced() && isEnglish(s.lang) ? s.engine : 'browser';
       const speak = (sentence: string) => {
+        // Becario edition: the bridge already speaks with Dave (Pocket TTS).
+        if (engine === 'becario') return;
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[a-z0-9\u0900-\u097f]/i.test(clean)) return; // Hindi-only sentences are speech too
         const audio =
@@ -2458,6 +2460,7 @@ export function UltronPage() {
                 <option value="ultron">Ultron (deep, metallic)</option>
                 <option value="browser">Instant (browser neural voices)</option>
                 <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
+                <option value="becario">Becario (Dave, vía puente local)</option>
               </select>
             </label>
 

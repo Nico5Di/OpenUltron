@@ -267,7 +267,7 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         if key:
             url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
             headers = {"Authorization": f"Bearer {key}"}
-            model = os.environ.get("ULTRON_PILOT_MODEL", "gemini-3.8-flash")
+            model = os.environ.get("ULTRON_PILOT_MODEL", "gemini-3.5-flash-lite")
         else:
             url, headers, model = b._endpoint(b.BRAIN_MODEL)
     elif provider == "nvidia":
@@ -291,8 +291,8 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
     }
     tries = [body]
     if provider == "gemini" and headers:
-        # Free tier 503s when overloaded: retry once, then a lighter model.
-        tries += [dict(body), {**body, "model": "gemini-3.5-flash-lite"}]
+        # Free tier 503s when overloaded: one retry, no model hopping.
+        tries += [dict(body)]
     if not headers:  # OmniRoute: Pilot's own model first, the brain's if that fails
         body["reasoning_effort"] = "none"
         if time.time() > _SLOW["until"]:

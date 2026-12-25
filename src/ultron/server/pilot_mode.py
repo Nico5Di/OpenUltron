@@ -263,7 +263,7 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
             url = "https://integrate.api.nvidia.com/v1/chat/completions"
             headers = {"Authorization": f"Bearer {key}"}
             model = os.environ.get(
-                "ULTRON_PILOT_MODEL", "qwen/qwen3.5-397b-a17b"
+                "ULTRON_PILOT_MODEL", "nvidia/nemotron-3-ultra-550b-a55b"
             )
         else:
             url, headers, model = b._endpoint(b.BRAIN_MODEL)

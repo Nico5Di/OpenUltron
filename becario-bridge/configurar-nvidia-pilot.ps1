@@ -5,9 +5,16 @@ $keysDir = Join-Path $env:USERPROFILE ".openjarvis"
 $keysPath = Join-Path $keysDir "cloud-keys.env"
 New-Item -ItemType Directory -Force -Path $keysDir | Out-Null
 
-$secure = Read-Host "Pega tu NVIDIA API key (no se verá)" -AsSecureString
-$key = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+$key = $null
+if (Test-Path $keysPath) {
+    $existing = Get-Content $keysPath | Where-Object { $_ -match "^NVIDIA_API_KEY=(.+)$" } | Select-Object -First 1
+    if ($existing) { $key = ($existing -split "=", 2)[1].Trim() }
+}
+if (-not $key) {
+    $secure = Read-Host "Pega tu NVIDIA API key (no se verá)" -AsSecureString
+    $key = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+}
 if (-not $key) { throw "Sin key no hay prueba." }
 
 $managed = @("NVIDIA_API_KEY", "ULTRON_PILOT_PROVIDER", "ULTRON_PILOT_MODEL")
@@ -20,7 +27,7 @@ if (Test-Path $keysPath) {
 }
 $lines += "NVIDIA_API_KEY=$key"
 $lines += "ULTRON_PILOT_PROVIDER=nvidia"
-$lines += "ULTRON_PILOT_MODEL=qwen/qwen3.5-397b-a17b"
+$lines += "ULTRON_PILOT_MODEL=nvidia/nemotron-3-ultra-550b-a55b"
 Set-Content -Path $keysPath -Value $lines -Encoding utf8
-Write-Host "Listo: Pilot usará qwen/qwen3.5-397b-a17b de NVIDIA. El chat sigue local."
+Write-Host "Listo: Pilot usará nvidia/nemotron-3-ultra-550b-a55b de NVIDIA. El chat sigue local."
 Write-Host "Para volver a Pilot local: borra ULTRON_PILOT_PROVIDER de $keysPath y reinicia Ultron."
